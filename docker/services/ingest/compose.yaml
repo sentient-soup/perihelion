@@ -18,6 +18,7 @@ services:
       - /dev/net/tun:/dev/net/tun
     ports:
       - "${QBIT_WEBUI_PORT}:8080"
+      # - "${SLSKD_PORT}:5030"   # slskd, shelved with the music stack below
       # Control server, loopback only — sync-qbit-port.sh queries it from host cron.
       - "127.0.0.1:8000:8000"
     volumes:
@@ -35,7 +36,7 @@ services:
       - VPN_PORT_FORWARDING=on
       - VPN_PORT_FORWARDING_PROVIDER=protonvpn
       - PORT_FORWARD_ONLY=on
-      - FIREWALL_INPUT_PORTS=8080,8000
+      - FIREWALL_INPUT_PORTS=8080,8000,5030
       - FIREWALL_OUTBOUND_SUBNETS=${LOCAL_SUBNET}
       - HTTP_CONTROL_SERVER_ADDRESS=:8000
     restart: unless-stopped
@@ -59,6 +60,63 @@ services:
       - ${CONFIG_DIR}/qbittorrent:/config
       - ${DATA_DIR}/torrents:/data/torrents
     restart: unless-stopped
+
+  # SHELVED 2026-11 (pool migration): the Soulseek pair (slskd, soularr) is
+  # commented out; Lidarr stays up. To restore, uncomment both plus the SLSKD_PORT
+  # line under gluetun's ports (soularr needs lidarr and slskd running).
+  #
+  # SLSKD - Soulseek client (P2P, the best source for music), VPN-routed like
+  # qBittorrent. Proton forwards a single port and sync-qbit-port.sh gives it to
+  # qBittorrent, so slskd runs firewalled: it downloads from peers with open
+  # ports, not from other firewalled peers. Fine for album grabs; revisit if hit
+  # rates disappoint. Shares the music library read-only, because many Soulseek
+  # users refuse to upload to non-sharers.
+  # slskd:
+  #   image: slskd/slskd:0.26.2
+  #   container_name: slskd
+  #   user: ${PUID}:${PGID}
+  #   network_mode: "service:gluetun"
+  #   depends_on:
+  #     gluetun:
+  #       condition: service_healthy
+  #   environment:
+  #     - TZ=${TZ}
+  #     - SLSKD_SLSK_USERNAME=${SLSKD_SLSK_USERNAME}
+  #     - SLSKD_SLSK_PASSWORD=${SLSKD_SLSK_PASSWORD}
+  #     - SLSKD_USERNAME=${SLSKD_WEB_USERNAME}
+  #     - SLSKD_PASSWORD=${SLSKD_WEB_PASSWORD}
+  #     # Soularr's key: ReadWrite (it enqueues downloads), docker networks + LAN only.
+  #     - SLSKD_API_KEY=role=ReadWrite;cidr=172.16.0.0/12,${LOCAL_SUBNET};${SLSKD_API_KEY}
+  #     - SLSKD_DOWNLOADS_DIR=/data/soulseek/downloads
+  #     - SLSKD_INCOMPLETE_DIR=/data/soulseek/incomplete
+  #     - SLSKD_SHARED_DIR=/data/music
+  #   volumes:
+  #     - ${CONFIG_DIR}/slskd:/app
+  #     - ${DATA_DIR}/soulseek:/data/soulseek
+  #     - ${DATA_DIR}/media/music:/data/music:ro
+  #   restart: unless-stopped
+
+  # SOULARR - every SCRIPT_INTERVAL, takes Lidarr's Wanted > Missing albums
+  # (album AND artist monitored), downloads them via slskd, then has Lidarr
+  # import them. Its config.ini holds both API keys, so it's host-only at
+  # ${CONFIG_DIR}/soularr/config.ini (template: soularr.config.ini.example).
+  # slskd, Soularr and Lidarr all see downloads at /data/soulseek/downloads.
+  # soularr:
+  #   image: mrusse08/soularr:v1.2.3
+  #   container_name: soularr
+  #   user: ${PUID}:${PGID}
+  #   depends_on:
+  #     - lidarr
+  #     - slskd
+  #   environment:
+  #     - TZ=${TZ}
+  #     - SCRIPT_INTERVAL=300
+  #   volumes:
+  #     - ${CONFIG_DIR}/soularr:/data
+  #     - ${DATA_DIR}/soulseek/downloads:/data/soulseek/downloads
+  #   ports:
+  #     - "${SOULARR_PORT}:8265"
+  #   restart: unless-stopped
 
   # PROWLARR — indexer manager; syncs indexers to all *arr apps.
   prowlarr:
@@ -96,6 +154,9 @@ services:
     volumes:
       - ${CONFIG_DIR}/radarr:/config
       - ${DATA_DIR}:/data
+      # *arr need the whole pool root for hardlinks, so hide the folders they
+      # have no business in behind an empty dir (same line in each *arr below).
+      - /var/empty:/data/photos:ro
     ports:
       - "${RADARR_PORT}:7878"
     restart: unless-stopped
@@ -111,6 +172,7 @@ services:
     volumes:
       - ${CONFIG_DIR}/sonarr:/config
       - ${DATA_DIR}:/data
+      - /var/empty:/data/photos:ro
     ports:
       - "${SONARR_PORT}:8989"
     restart: unless-stopped
@@ -126,6 +188,7 @@ services:
     volumes:
       - ${CONFIG_DIR}/bazarr:/config
       - ${DATA_DIR}:/data
+      - /var/empty:/data/photos:ro
     ports:
       - "${BAZARR_PORT}:6767"
     restart: unless-stopped
@@ -141,6 +204,7 @@ services:
     volumes:
       - ${CONFIG_DIR}/lidarr:/config
       - ${DATA_DIR}:/data
+      - /var/empty:/data/photos:ro
     ports:
       - "${LIDARR_PORT}:8686"
     restart: unless-stopped
@@ -157,6 +221,7 @@ services:
     volumes:
       - ${CONFIG_DIR}/bookshelf:/config
       - ${DATA_DIR}:/data
+      - /var/empty:/data/photos:ro
     ports:
       - "${BOOKSHELF_PORT}:8787"
     restart: unless-stopped

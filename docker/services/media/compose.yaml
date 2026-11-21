@@ -13,9 +13,10 @@ services:
       - 1900:1900/udp
     volumes:
       - ${CONFIG_DIR}/jellyfin:/config
-      # Libraries live at /media/{movies,shows,music}. The mount also contains
-      # torrents/photos/etc — read-only, just don't add them as libraries.
-      - ${DATA_DIR}:/media:ro
+      # Libraries live at /media/{movies,shows,music} (host: ${DATA_DIR}/media/...).
+      # Only the media/ folder is mounted, read-only, so Jellyfin cannot see
+      # torrents, photos or docs.
+      - ${DATA_DIR}/media:/media:ro
       - jellyfin-cache:/cache
     devices:
       - /dev/dri/renderD128:/dev/dri/renderD128

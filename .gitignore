@@ -17,3 +17,7 @@
 
 # Docker: real secret values (copied from .secrets.env.example on the host, never commit)
 docker/**/.secrets.env
+
+# music-import working data (personal listening data, MB cache)
+scripts/music-import/data/
+__pycache__/

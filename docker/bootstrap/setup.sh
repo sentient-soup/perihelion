@@ -18,9 +18,9 @@ source "${ENV_FILE}"
 
 echo "=== Data directories (${DATA_DIR}) ==="
 mkdir -p \
-    "${DATA_DIR}/movies" \
-    "${DATA_DIR}/shows" \
-    "${DATA_DIR}/music" \
+    "${DATA_DIR}/media/movies" \
+    "${DATA_DIR}/media/shows" \
+    "${DATA_DIR}/media/music" \
     "${DATA_DIR}/torrents/movies" \
     "${DATA_DIR}/torrents/shows" \
     "${DATA_DIR}/torrents/music" \

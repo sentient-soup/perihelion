@@ -92,6 +92,7 @@ ${DATA_DIR}/
 ├── photos/                      # Immich
 ├── docs/                        # Nextcloud data
 ├── torrents/{movies,shows,music,audiobooks}      # qBittorrent
+├── soulseek/{downloads,incomplete}               # slskd (Soularr feeds it Lidarr's Wanted list)
 └── usenet/{incomplete,complete/{movies,shows,music,audiobooks}}  # SABnzbd
 ```
 
@@ -102,6 +103,8 @@ ${DATA_DIR}/
 | media | Jellyfin | 8096 (+8920 tls, 7359/1900 udp discovery) | |
 | ingest | qBittorrent | `${QBIT_WEBUI_PORT}` = 8085 | via gluetun; 8080 is taken by AIO |
 | ingest | gluetun control server | 127.0.0.1:8000 | used by sync-qbit-port.sh |
+| ingest | slskd (Soulseek) | `${SLSKD_PORT}` = 5030 | via gluetun; no forwarded port, so runs firewalled |
+| ingest | Soularr | `${SOULARR_PORT}` = 8265 | status UI; Lidarr Wanted > slskd > Lidarr import |
 | ingest | Prowlarr | 9696 | |
 | ingest | FlareSolverr | 8191 | |
 | ingest | Radarr / Sonarr / Lidarr | 7878 / 8989 / 8686 | |
@@ -165,7 +168,14 @@ script.
    General); add subtitle providers; languages profile on `/data` paths
 6. **Bookshelf** — root folder `/data/books`; prefer M4B over MP3
 7. **Jellyseerr** — connect Jellyfin, then Radarr + Sonarr
-8. **Cleanuparr** - download client qBittorrent at `http://gluetun:8080`
+8. **slskd + Soularr** (Soulseek for Lidarr). Before first start:
+   `mkdir -p ${DATA_DIR}/soulseek/{downloads,incomplete} ${CONFIG_DIR}/{slskd,soularr}`,
+   fill the `SLSKD_*` keys in `services/ingest/.secrets.env`, and copy
+   `services/ingest/soularr.config.ini.example` to `${CONFIG_DIR}/soularr/config.ini`
+   with both API keys. slskd joins gluetun's namespace, so bring it up with the
+   whole stack (`docker compose up -d`), never `up -d gluetun`. Soularr only acts
+   on albums whose album **and** artist are monitored in Lidarr.
+9. **Cleanuparr** - download client qBittorrent at `http://gluetun:8080`
    (qBittorrent shares gluetun's netns, so that is its container DNS name);
    *arr apps at `http://radarr:7878`, `http://sonarr:8989`, `http://lidarr:8686`,
    `http://bookshelf:8787` with their API keys. Then enable jobs one at a time.
@@ -343,6 +353,19 @@ The price of leaving power save on is about 10 ms of extra jitter on phis4
   relocating them. Jellyfin only reclaims transcode segments when a session
   ends *cleanly* — orphans from abrupt client disconnects wait for the daily
   **Clean Transcode Directory** scheduled task.
+- **Jellyfin trickplay saturates the media disk, and it looks like a network
+  problem.** Trickplay image extraction reads every file in the library off
+  `sdf` (`/mnt/phis4/hot/media`) end to end, writing only small JPEGs to the
+  nvme cache. Measured 2026-11-18: 84.5 MB/s sustained read at 87% device
+  utilisation against a 6% median, zero writes to the media disk, 5 Mbps on
+  the network. Everything else reading media queues behind it, so playback and
+  SSH feel slow and it presents as latency to the homelab. It has been
+  misdiagnosed that way more than once. `sdf` is a single spindle, not an
+  array, so there is no striping to absorb it, and at 96.6% full the inner
+  tracks deliver roughly half the sequential throughput of the outer ones.
+  Check `sudo iotop -o -b -n 1` before blaming the network. Mitigation: move
+  the library scan to an overnight slot (Dashboard, Scheduled Tasks) and keep
+  the media tier from filling up.
 - **Nextcloud AIO:** only `nextcloud-aio-mastercontainer` is compose-managed. It
   spawns the other `nextcloud-aio-*` containers via the Docker socket, so they
   are not part of the compose project and keep running through a `compose down`
