@@ -35,6 +35,38 @@ spec:
         - name: qbit-referer
   tls: {}
 # ===========================================================================
+# sabnzbd.perihelion.live -> :8090
+# ===========================================================================
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sabnzbd
+  namespace: external
+spec:
+  type: ExternalName
+  externalName: "192.168.1.215"
+  ports:
+    - port: 8090
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: sabnzbd
+  namespace: external
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`sabnzbd.perihelion.live`)
+      kind: Rule
+      services:
+        - name: sabnzbd
+          port: 8090
+      middlewares:
+        - name: web-security-headers
+  tls: {}
+# ===========================================================================
 # prowlarr.perihelion.live -> :9696
 # ===========================================================================
 ---

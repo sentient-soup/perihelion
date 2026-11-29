@@ -311,17 +311,20 @@ services:
   #     - "${LAZYLIBRARIAN_PORT}:5299"
   #   restart: unless-stopped
 
-  # SABNZBD — optional usenet client (see README: Optional services).
-  # sabnzbd:
-  #   image: lscr.io/linuxserver/sabnzbd:latest
-  #   container_name: sabnzbd
-  #   environment:
-  #     - PUID=${PUID}
-  #     - PGID=${PGID}
-  #     - TZ=${TZ}
-  #   volumes:
-  #     - ${CONFIG_DIR}/sabnzbd:/config
-  #     - ${DATA_DIR}/usenet:/data/usenet
-  #   ports:
-  #     - "${SABNZBD_PORT}:8080"
-  #   restart: unless-stopped
+  # SABNZBD - usenet client. Not VPN-routed: traffic is TLS to the provider.
+  # Mounts only usenet/, at the same /data/usenet path the *arr see, so no
+  # remote path mapping is needed.
+  sabnzbd:
+    # TODO pin: replace :latest with the build_version tag after first pull.
+    image: lscr.io/linuxserver/sabnzbd:latest
+    container_name: sabnzbd
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - ${CONFIG_DIR}/sabnzbd:/config
+      - ${DATA_DIR}/usenet:/data/usenet
+    ports:
+      - "${SABNZBD_PORT}:8080"
+    restart: unless-stopped
