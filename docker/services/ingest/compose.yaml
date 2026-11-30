@@ -315,8 +315,7 @@ services:
   # Mounts only usenet/, at the same /data/usenet path the *arr see, so no
   # remote path mapping is needed.
   sabnzbd:
-    # TODO pin: replace :latest with the build_version tag after first pull.
-    image: lscr.io/linuxserver/sabnzbd:latest
+    image: lscr.io/linuxserver/sabnzbd:5.1.3-ls283
     container_name: sabnzbd
     environment:
       - PUID=${PUID}
