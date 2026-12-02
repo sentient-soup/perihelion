@@ -45,10 +45,13 @@ trap 'fail "line ${LINENO} exited $?"' ERR
 exec 9>/run/backup-pool.lock
 flock -n 9 || fail "previous run still going"
 
-# The data disks come from snapraid.conf, so adopting a disk there is enough.
+# Every pool branch, by the same /mnt/disk* glob the fstab pool line uses, and
+# not snapraid.conf's data list: a disk can be in the pool before it is in
+# snapraid (disk4, 2026-12), and then snapraid diff cannot see its files
+# vanish, so this check is the only thing guarding them.
 # A sentinel and not mountpoint(1): an unmounted mountpoint is just an empty
 # directory on the nvme, and a missing branch does not stop the pool mounting.
-for d in $(awk '$1=="data"{print $3}' /etc/snapraid.conf) "${BACKUP}"; do
+for d in /mnt/disk* "${BACKUP}"; do
     [[ -f "${d}/.disk-ok" ]] || fail "${d}/.disk-ok missing, ${d} is not mounted"
 done
 
