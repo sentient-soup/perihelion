@@ -14,8 +14,8 @@ docker/
   bootstrap/setup.sh           # one-time directory provisioning
   bootstrap/sync-qbit-port.sh  # cron: gluetun forwarded port → qBittorrent
   bootstrap/restart-vpn-stack.sh # restart gluetun + everything in its netns
-  bootstrap/backup-vaultwarden.sh # cron: consistent copy of the vault db
-  bootstrap/backup-tier.sh     # cron: guarded hot/cold tier mirror
+  bootstrap/backup-pool.sh     # cron (root): guarded snapraid sync + pool mirror to the 20TB + scrub
+  bootstrap/backup-config.sh   # cron (root): dated snapshot of config, k8s volumes, host /etc, DBs
   bootstrap/wifi-probe.sh      # cron: wifi radio quality + latency -> VictoriaMetrics
   bootstrap/temp-probe.sh      # cron (root): CPU/hwmon + SMART disk temps -> VictoriaMetrics
 ```
@@ -40,9 +40,10 @@ ${EDITOR:-nano} services/ingest/.secrets.env services/photos/.secrets.env servic
 # 4. Start everything
 docker compose up -d
 
-# 5. Install the crons
+# 5. Install the crons (root's crontab; backups need the one-time setup in Backups)
 # */5 * * * * /opt/homelab/docker/bootstrap/sync-qbit-port.sh >> /var/log/qbit-port-sync.log 2>&1
-# 30 3 * * *  /opt/homelab/docker/bootstrap/backup-vaultwarden.sh >> /var/log/vaultwarden-backup.log 2>&1
+# 30 2 * * *  /opt/homelab/docker/bootstrap/backup-pool.sh
+# 30 4 * * *  /opt/homelab/docker/bootstrap/backup-config.sh
 # * * * * *   /opt/homelab/docker/bootstrap/wifi-probe.sh  # temporary, see Wifi link monitoring
 ```
 
@@ -60,42 +61,85 @@ group needs. Compose reads `.secrets.env` via the `env_file` lists in
 
 ## Storage layout
 
-`/mnt/phis4/hot` is **ssd1, mounted directly**, with the media drive nested
-at `/mnt/phis4/hot/media`. Every drive gets exactly one mountpoint: no binds,
-no pools. mergerfs was retired on 2026-09-05 after ssd2 dropped off the USB
-bus and took the whole pool down with it: mergerfs has no redundancy, so every
-read through the pool hit the dead branch and returned EIO, which is what
-broke Jellyfin.
-
-Two things that will confuse you later:
-
-- **`hot` means the live tier, not the SSD.** Config sits on ssd1; the media
-  drive nested inside it is a 7.3T spinning disk. The name predates the split
-  and is kept because renaming it would repoint every container.
-- **Stop copyparty before unmounting the hot tier.** It holds `/mnt/phis4/hot`
-  open and is the usual culprit behind `target is busy`. `docker compose stop`
-  does not cover it, since it is not (yet) in the compose stack.
-
-Always use `/mnt/phis4/hot`, never a member disk (e.g. `/mnt/phis4/ssd1`).
-The paths below are unchanged from the mergerfs era on purpose - absolute
-paths are denormalized into half a dozen application databases (*arr root
-folders, Jellyfin libraries, Immich, and Nextcloud's immutable
-`NEXTCLOUD_DATADIR`), so the hardware moved underneath them instead.
-
-- `CONFIG_DIR=/mnt/phis4/hot/config` — per-service config/state
-- `DATA_DIR=/mnt/phis4/hot/media` — all media, mounted as `/data` in every
-  ingest container so hardlinks work (TRaSH-guide single-root approach):
+- **Data disks** `/mnt/disk1..N`, each its own ext4 filesystem, pooled by
+  mergerfs at **`/mnt/pool`** (`DATA_DIR`). Always use the pool path, never a
+  member disk.
+- **Parity** `/mnt/parity1` (SnapRAID, one parity disk, `/etc/snapraid.conf`).
+  SnapRAID is not a backup: it rebuilds a dead disk, but a deletion or a bad
+  write reaches parity at the next sync.
+- **Backup** `/mnt/backup`, the 20TB Seagate (no readable SMART). Holds the pool
+  mirror and the config snapshots, see Backups.
+- **Config** `/srv/phis4/config` (`CONFIG_DIR`) on the nvme, with the docker
+  volumes and the k3s data.
 
 ```
 ${DATA_DIR}/
-├── movies/ shows/ music/        # libraries (Jellyfin sees these as /media/*)
+├── media/{movies,shows,music}   # libraries (Jellyfin mounts media/ read-only as /media)
 ├── books/ podcasts/             # Audiobookshelf
 ├── photos/                      # Immich
 ├── docs/                        # Nextcloud data
+├── ingest/                      # Sink
 ├── torrents/{movies,shows,music,audiobooks}      # qBittorrent
 ├── soulseek/{downloads,incomplete}               # slskd (Soularr feeds it Lidarr's Wanted list)
 └── usenet/{incomplete,complete/{movies,shows,music,audiobooks}}  # SABnzbd
 ```
+
+The *arr apps mount the whole pool as `/data` so imports hardlink (TRaSH
+single-root approach); everything else mounts only its own folder. Absolute
+paths are denormalized into application databases (*arr root folders, Jellyfin
+libraries, Immich, Nextcloud's immutable `NEXTCLOUD_DATADIR`), so moving a
+folder means repointing each of those.
+
+## Backups
+
+Two root crons, both writing to `/mnt/backup`, both pinging Discord on failure:
+
+| Script | When | What |
+|---|---|---|
+| `backup-pool.sh` | 02:30 | guarded `snapraid sync`, mirror of the pool to `pool/`, `snapraid scrub` (8% a night) |
+| `backup-config.sh` | 04:30 | dated, hardlinked snapshot of everything not on the pool, kept 30 days |
+
+**Guards.** Each script refuses to run unless every disk it touches carries a
+`.disk-ok` sentinel (a failed `nofail` mount is an empty directory, and a
+missing data disk does not stop the pool mounting). `backup-pool.sh` also
+aborts, before syncing or mirroring anything, if `snapraid diff` shows more
+than 500 removals. The mirror never deletes outright: removed or overwritten
+files move to `pool-deleted/<date>/` and are kept 30 days. The mirror covers
+exactly what parity covers (it reuses snapraid.conf's excludes), so the
+download dirs are not backed up.
+
+**What `backup-config.sh` covers:** `/srv/phis4/config`, the k8s volumes
+(`/srv/pihole`, `/var/lib/rancher/k3s/storage` for Home Assistant), `/etc`,
+the crontabs, and `/opt/homelab` (the only copy of the gitignored
+`.secrets.env` files). Every SQLite db goes through SQLite's online backup, so
+none is torn. Immich's Postgres is dumped to `immich-db.sql.gz`. The
+sealed-secrets controller key is exported to `sealed-secrets-key.yaml`: without
+it, every SealedSecret in git is undecryptable after a cluster rebuild. The rest
+of the cluster is in git.
+
+**Not covered: the Nextcloud AIO volumes** (its database and `config.php`). Use
+AIO's built-in backup: AIO admin (:8080), Backup and restore, target
+`/mnt/backup/nextcloud-aio`, daily. It stops Nextcloud briefly for a consistent
+copy.
+
+**One-time setup** (root):
+
+```bash
+apt install snapraid sqlite3 rsync      # most already present
+touch /mnt/disk{1,2,3,4}/.disk-ok /mnt/backup/.disk-ok   # only the disks that exist
+echo 'DSCD_URL=<webhook>' > /etc/default/discord-notify && chmod 600 /etc/default/discord-notify
+```
+
+**Restore.**
+- *Pool file:* from `/mnt/backup/pool/` (or `pool-deleted/<date>/` if it was
+  deleted), or `snapraid fix -f <path>` if no sync has run since.
+- *App config:* stop the container, `rsync -a` its directory back from
+  `/mnt/backup/config/<date>/srv/phis4/config/<app>/`.
+- *Immich db:* stop immich-server, empty `${CONFIG_DIR}/immich/db`, start only
+  `immich-database`, then `gunzip -c immich-db.sql.gz | docker exec -i
+  immich_postgres psql -U postgres -d postgres`. `IMMICH_DB_PASSWORD` must match.
+- *Sealed-secrets key, after a rebuild:* `k3s kubectl apply -f
+  sealed-secrets-key.yaml`, then restart the controller pod.
 
 ## Services and ports
 
@@ -401,12 +445,11 @@ The price of leaving power save on is about 10 ms of extra jitter on phis4
   <https://vault.perihelion.live>, then flip it to `false` in
   `services/vaultwarden/compose.yaml` and `docker compose up -d vaultwarden`.
   `${CONFIG_DIR}/vaultwarden` is the entire vault (SQLite + attachments + RSA
-  keys), and the host's rsync mirror already carries all of it. The one file
-  rsync can't copy safely is the WAL-mode SQLite db, so
-  `bootstrap/backup-vaultwarden.sh` (cron, nightly, before the mirror) writes a
-  locked, verified copy to `${CONFIG_DIR}/vaultwarden/backup/db.sqlite3` for
-  the mirror to pick up. Restore: stop the container, copy that db up one level
-  over `db.sqlite3` (dropping any `-wal`/`-shm`), start it. Mobile push is off (needs a Bitwarden install id/key); clients still
+  keys), and `backup-config.sh` carries all of it. The one file
+  rsync can't copy safely is the WAL-mode SQLite db, which `backup-config.sh`
+  copies through SQLite's online backup (see Backups). Restore: stop the
+  container, copy the snapshot's `db.sqlite3` over the live one (dropping any
+  `-wal`/`-shm`), start it. Mobile push is off (needs a Bitwarden install id/key); clients still
   sync when opened.
 - **Immich DB password** (`IMMICH_DB_PASSWORD`) is baked into the Postgres data
   dir at first init. On a rebuild/restore it must match the original value or
