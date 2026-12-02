@@ -17,6 +17,7 @@ docker/
   bootstrap/backup-vaultwarden.sh # cron: consistent copy of the vault db
   bootstrap/backup-tier.sh     # cron: guarded hot/cold tier mirror
   bootstrap/wifi-probe.sh      # cron: wifi radio quality + latency -> VictoriaMetrics
+  bootstrap/temp-probe.sh      # cron (root): CPU/hwmon + SMART disk temps -> VictoriaMetrics
 ```
 
 ## Deploy
@@ -239,6 +240,31 @@ Exceptions:
   (untagged) follow upstream's compose; `searxng` is pinned in the compose
   (see the note there). The mounted searxng config is vendored at
   `services/odysseus/config/searxng/settings.yml`.
+
+## Temperature monitoring (temporary)
+
+Watching whether the new enclosure vents well enough. `bootstrap/temp-probe.sh`
+pushes every readable temperature to VictoriaMetrics once a minute: all kernel
+hwmon sensors (CPU, NVMe, chipset, ACPI) and each disk's SMART temperature,
+including the DAS disks behind the USB bridge. It must run as root (smartctl):
+
+```bash
+sudo apt install smartmontools   # if not already present
+sudo crontab -e
+# * * * * * /opt/homelab/docker/bootstrap/temp-probe.sh
+```
+
+Series: `hwmon_temp_celsius{chip,sensor,hwmon}` and
+`smart_temp_celsius{device,serial}`, all labelled by `host`. A spun-down disk is
+skipped rather than woken, so gaps on a disk mean standby, not a failure.
+
+```promql
+# hottest disk right now, and its hourly peak
+max(smart_temp_celsius)
+max_over_time(smart_temp_celsius[1h])
+```
+
+HGST He8 spec is 60 C max operating; sustained 45 C+ is the point to worry.
 
 ## Wifi link monitoring (temporary)
 
