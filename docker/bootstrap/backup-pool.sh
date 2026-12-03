@@ -8,8 +8,8 @@
 # parity for those files, and the mirror deletes them from the only other copy.
 # That is the 2026-09-04 failure mode, now with two ways to make it permanent.
 #
-# Cron (root's crontab, nightly):
-#   30 2 * * * /opt/homelab/docker/bootstrap/backup-pool.sh
+# Cron (root's crontab, nightly; the host runs UTC, so this is 02:30 MST):
+#   30 9 * * * /opt/homelab/docker/bootstrap/backup-pool.sh
 #
 # One-time setup on the host:
 #   sudo touch /mnt/disk{1,2,3,4}/.disk-ok /mnt/backup/.disk-ok   # one per real filesystem

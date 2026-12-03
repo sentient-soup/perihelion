@@ -16,8 +16,8 @@
 # Not covered here: the Nextcloud AIO docker volumes. Use AIO's own backup
 # (README, Backups).
 #
-# Cron (root's crontab, nightly):
-#   30 4 * * * /opt/homelab/docker/bootstrap/backup-config.sh
+# Cron (root's crontab, nightly; the host runs UTC, so this is 04:30 MST):
+#   30 11 * * * /opt/homelab/docker/bootstrap/backup-config.sh
 #
 # Restore: files keep their absolute path inside the snapshot, e.g.
 #   /mnt/backup/config/latest/srv/phis4/config/radarr/

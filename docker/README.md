@@ -42,8 +42,8 @@ docker compose up -d
 
 # 5. Install the crons (root's crontab; backups need the one-time setup in Backups)
 # */5 * * * * /opt/homelab/docker/bootstrap/sync-qbit-port.sh >> /var/log/qbit-port-sync.log 2>&1
-# 30 2 * * *  /opt/homelab/docker/bootstrap/backup-pool.sh
-# 30 4 * * *  /opt/homelab/docker/bootstrap/backup-config.sh
+# 30 9 * * *  /opt/homelab/docker/bootstrap/backup-pool.sh
+# 30 11 * * * /opt/homelab/docker/bootstrap/backup-config.sh
 # * * * * *   /opt/homelab/docker/bootstrap/wifi-probe.sh  # temporary, see Wifi link monitoring
 ```
 
@@ -92,12 +92,14 @@ folder means repointing each of those.
 
 ## Backups
 
-Two root crons, both writing to `/mnt/backup`, both pinging Discord on failure:
+Two root crons, both writing to `/mnt/backup`, both pinging Discord on failure.
+The host clock is UTC (deliberately: smartd schedules and logs use it), so the
+cron times are UTC:
 
 | Script | When | What |
 |---|---|---|
-| `backup-pool.sh` | 02:30 | guarded `snapraid sync`, mirror of the pool to `pool/`, `snapraid scrub` (8% a night) |
-| `backup-config.sh` | 04:30 | dated, hardlinked snapshot of everything not on the pool, kept 30 days |
+| `backup-pool.sh` | 09:30 UTC (02:30 MST) | guarded `snapraid sync`, mirror of the pool to `pool/`, `snapraid scrub` (8% a night) |
+| `backup-config.sh` | 11:30 UTC (04:30 MST) | dated, hardlinked snapshot of everything not on the pool, kept 30 days |
 
 **Guards.** Each script refuses to run unless every disk it touches carries a
 `.disk-ok` sentinel (a failed `nofail` mount is an empty directory, and a
