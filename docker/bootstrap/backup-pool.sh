@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Nightly pool maintenance: guarded snapraid sync, mirror to the 20TB, scrub.
+# Nightly pool maintenance: guarded snapraid sync, then mirror to the 20TB.
 #
 # Replaces backup-tier.sh (the hot/cold mirrors, retired with the SnapRAID
 # move). One script because both jobs need the same guard. A data disk that
@@ -8,8 +8,9 @@
 # parity for those files, and the mirror deletes them from the only other copy.
 # That is the 2026-09-04 failure mode, now with two ways to make it permanent.
 #
-# Cron (root's crontab, nightly; the host runs UTC, so this is 02:30 MST):
-#   30 9 * * * /opt/homelab/docker/bootstrap/backup-pool.sh
+# Cron (root's crontab, nightly; the host runs UTC, so this is 02:00 MST; the
+# scrub is snapraid-scrub.sh, and the full disk schedule is in the README):
+#   0 9 * * * /opt/homelab/docker/bootstrap/backup-pool.sh
 #
 # One-time setup on the host:
 #   sudo touch /mnt/disk{1,2,3,4}/.disk-ok /mnt/backup/.disk-ok   # one per real filesystem
@@ -44,7 +45,6 @@ trap 'fail "line ${LINENO} exited $?"' ERR
 
 exec 9>/run/backup-pool.lock
 flock -n 9 || fail "previous run still going"
-
 # Every pool branch, by the same /mnt/disk* glob the fstab pool line uses, and
 # not snapraid.conf's data list: a disk can be in the pool before it is in
 # snapraid (disk4, 2026-12), and then snapraid diff cannot see its files
@@ -80,9 +80,4 @@ rsync -aH --delete --stats \
     /mnt/pool/ "${DEST}/" || rc=$?
 (( rc == 0 || rc == 24 )) || fail "rsync to ${DEST} exited ${rc}"
 find "${TRASH}" -mindepth 1 -maxdepth 1 -type d -mtime +"${TRASH_DAYS}" -exec rm -rf {} + 2>/dev/null || true
-
-# 8% of blocks a night, oldest first: every block is re-read about every 12
-# days, which is what catches silent corruption before a disk failure needs it.
-snapraid scrub -p 8 -o 10
-
 echo "======== $(date -Iseconds) done"

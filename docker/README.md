@@ -16,6 +16,7 @@ docker/
   bootstrap/restart-vpn-stack.sh # restart gluetun + everything in its netns
   bootstrap/backup-pool.sh     # cron (root): guarded snapraid sync + pool mirror to the 20TB + scrub
   bootstrap/backup-config.sh   # cron (root): dated snapshot of config, k8s volumes, host /etc, DBs
+  bootstrap/snapraid-scrub.sh  # cron (root): nightly 4% scrub, full pass about monthly
   bootstrap/wifi-probe.sh      # cron: wifi radio quality + latency -> VictoriaMetrics
   bootstrap/temp-probe.sh      # cron (root): CPU/hwmon + SMART disk temps -> VictoriaMetrics
 ```
@@ -42,8 +43,9 @@ docker compose up -d
 
 # 5. Install the crons (root's crontab; backups need the one-time setup in Backups)
 # */5 * * * * /opt/homelab/docker/bootstrap/sync-qbit-port.sh >> /var/log/qbit-port-sync.log 2>&1
-# 30 9 * * *  /opt/homelab/docker/bootstrap/backup-pool.sh
-# 30 11 * * * /opt/homelab/docker/bootstrap/backup-config.sh
+# 30 8 * * *     /opt/homelab/docker/bootstrap/backup-config.sh
+# 0 9 * * *      /opt/homelab/docker/bootstrap/backup-pool.sh
+# 0 10 * * 0,2-6 /opt/homelab/docker/bootstrap/snapraid-scrub.sh
 # * * * * *   /opt/homelab/docker/bootstrap/wifi-probe.sh  # temporary, see Wifi link monitoring
 ```
 
@@ -92,14 +94,32 @@ folder means repointing each of those.
 
 ## Backups
 
-Two root crons, both writing to `/mnt/backup`, both pinging Discord on failure.
-The host clock is UTC (deliberately: smartd schedules and logs use it), so the
-cron times are UTC:
+Three root crons, all pinging Discord on failure. The host clock is UTC
+(deliberately: smartd schedules and logs use it), so every time below is UTC;
+Mountain is 7 hours earlier (6 in summer), so the 08:00-10:00 UTC block is 01:00-03:00 MST.
 
-| Script | When | What |
+| Script | When (UTC) | What |
 |---|---|---|
-| `backup-pool.sh` | 09:30 UTC (02:30 MST) | guarded `snapraid sync`, mirror of the pool to `pool/`, `snapraid scrub` (8% a night) |
-| `backup-config.sh` | 11:30 UTC (04:30 MST) | dated, hardlinked snapshot of everything not on the pool, kept 30 days |
+| `backup-config.sh` | 08:30 daily | dated, hardlinked snapshot of everything not on the pool, kept 30 days |
+| `backup-pool.sh` | 09:00 daily | guarded `snapraid sync`, then mirror of the pool to `/mnt/backup/pool/` |
+| `snapraid-scrub.sh` | 10:00 except Monday | `snapraid scrub -p 4 -o 10` (~20-30 min), full pass about monthly |
+
+**Disk schedule.** Disk-heavy jobs are ordered so they never overlap, with no
+skip logic in any script. smartd's half lives in `/etc/smartd.conf`:
+`-s (S/../../[46]/08|L/../0[2-8]/1/10)`.
+
+| UTC | Mountain (MST) | Job |
+|---|---|---|
+| Thu, Sat 08:00 | Wed, Fri night 01:00 | SMART short test (~2 min) |
+| daily 08:30, 09:00 | 01:30, 02:00 | the two backups (minutes) |
+| 10:00 except Monday | 03:00 | scrub (~20-30 min) |
+| Monday dated 2-8, 10:00 | 1st Sunday night, 03:00 | SMART long test (~20h, into Monday evening) |
+
+The long test takes the scrub's slot (Mondays have no scrub), and the backups
+finish before it starts. smartd ANDs its date fields, which is how it can say
+"the Monday after the first Sunday"; cron cannot (it ORs day-of-month with
+day-of-week), which is why that job belongs to smartd. Check the smartd side
+with `sudo smartd -q showtests`.
 
 **Guards.** Each script refuses to run unless every disk it touches carries a
 `.disk-ok` sentinel (a failed `nofail` mount is an empty directory, and a

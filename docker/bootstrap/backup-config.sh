@@ -16,8 +16,8 @@
 # Not covered here: the Nextcloud AIO docker volumes. Use AIO's own backup
 # (README, Backups).
 #
-# Cron (root's crontab, nightly; the host runs UTC, so this is 04:30 MST):
-#   30 11 * * * /opt/homelab/docker/bootstrap/backup-config.sh
+# Cron (root's crontab, nightly; the host runs UTC, so this is 01:30 MST):
+#   30 8 * * * /opt/homelab/docker/bootstrap/backup-config.sh
 #
 # Restore: files keep their absolute path inside the snapshot, e.g.
 #   /mnt/backup/config/latest/srv/phis4/config/radarr/
@@ -55,8 +55,7 @@ fail() {
 trap 'fail "line ${LINENO} exited $?"' ERR
 
 exec 9>/run/backup-config.lock
-flock -n 9 || fail "previous run still going"
-[[ -f "${BACKUP}/.disk-ok" ]] || fail "${BACKUP}/.disk-ok missing, the backup disk is not mounted"
+flock -n 9 || fail "previous run still going"[[ -f "${BACKUP}/.disk-ok" ]] || fail "${BACKUP}/.disk-ok missing, the backup disk is not mounted"
 
 # Secrets inside: root only. Built under .partial so a failed run never
 # becomes "latest".
