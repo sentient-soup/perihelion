@@ -233,7 +233,14 @@ script.
    `/data/music`; download client qBittorrent at `gluetun:8080`
 5. **Bazarr** — connect Radarr/Sonarr (host IP, API keys from their Settings →
    General); add subtitle providers; languages profile on `/data` paths
-6. **Bookshelf** — root folder `/data/books`; prefer M4B over MP3
+6. **Bookshelf** — root folder `/data/books`; prefer M4B over MP3. Metadata
+   comes from the self-hosted `rreading-glasses` (Hardcover, `HARDCOVER_AUTH`
+   in `services/ingest/.secrets.env`), via `METADATA_URL` in compose. Leave
+   Settings → Development → Metadata Provider Source empty, or it overrides
+   that. The public instance's search went down in 2026-12, which silently
+   broke both Add New search and import matching ("Unable to communicate with
+   metadata source" in the debug log). Add New also takes `author:<id>` /
+   `work:<id>` with Hardcover IDs, which skips search entirely.
 7. **Jellyseerr** — connect Jellyfin, then Radarr + Sonarr
 8. **slskd + Soularr** (Soulseek for Lidarr). Before first start:
    `mkdir -p ${DATA_DIR}/soulseek/{downloads,incomplete} ${CONFIG_DIR}/{slskd,soularr}`,
