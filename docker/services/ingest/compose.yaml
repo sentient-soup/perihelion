@@ -120,7 +120,7 @@ services:
 
   # PROWLARR — indexer manager; syncs indexers to all *arr apps.
   prowlarr:
-    image: lscr.io/linuxserver/prowlarr:2.3.5.5327-ls148
+    image: lscr.io/linuxserver/prowlarr:3.1.0.5799-ls171
     container_name: prowlarr
     environment:
       - PUID=${PUID}
@@ -145,7 +145,7 @@ services:
 
   # RADARR — movie manager.
   radarr:
-    image: lscr.io/linuxserver/radarr:6.1.1.10360-ls304
+    image: lscr.io/linuxserver/radarr:7.0.3.10918-ls329
     container_name: radarr
     environment:
       - PUID=${PUID}
@@ -163,7 +163,7 @@ services:
 
   # SONARR — TV show manager.
   sonarr:
-    image: lscr.io/linuxserver/sonarr:4.0.17.2952-ls312
+    image: lscr.io/linuxserver/sonarr:4.0.20.3014-ls7
     container_name: sonarr
     environment:
       - PUID=${PUID}
@@ -179,7 +179,7 @@ services:
 
   # BAZARR — subtitle manager for Radarr/Sonarr.
   bazarr:
-    image: lscr.io/linuxserver/bazarr:v1.6.0-ls356
+    image: lscr.io/linuxserver/bazarr:v1.6.2-ls375
     container_name: bazarr
     environment:
       - PUID=${PUID}
@@ -195,7 +195,7 @@ services:
 
   # LIDARR — music manager.
   lidarr:
-    image: lscr.io/linuxserver/lidarr:3.1.0.4875-ls30
+    image: lscr.io/linuxserver/lidarr:3.1.6.5079-ls51
     container_name: lidarr
     environment:
       - PUID=${PUID}
@@ -211,19 +211,57 @@ services:
 
   # BOOKSHELF — book/audiobook manager (Readarr successor, Hardcover metadata).
   bookshelf:
-    # `hardcover` is a rolling tag; digest pins build 24f2b995-ls28 (2026-01-31).
+    # Newest hardcover build as of 2026-12 (same digest as the rolling `hardcover` tag).
     image: ghcr.io/klein1jo/bookshelf:hardcover-v0.4.21.3
     container_name: bookshelf
     environment:
       - PUID=${PUID}
       - PGID=${PGID}
       - TZ=${TZ}
+      # Self-hosted metadata (below) instead of the image's default public
+      # instance, hardcover.bookinfo.pro. A Metadata Provider Source set in
+      # Settings > Development overrides this, so leave that field empty.
+      - METADATA_URL=http://rreading-glasses:8788
     volumes:
       - ${CONFIG_DIR}/bookshelf:/config
       - ${DATA_DIR}:/data
       - /var/empty:/data/photos:ro
     ports:
       - "${BOOKSHELF_PORT}:8787"
+    restart: unless-stopped
+
+  # RREADING-GLASSES - Bookshelf's metadata server, backed by Hardcover with our
+  # own API token. Self-hosted because the public instance's search endpoint
+  # went down (2026-12) and Bookshelf can neither search nor identify imports
+  # without it. Only Bookshelf talks to it, over the compose network, so no
+  # ports are published.
+  rreading-glasses:
+    # Upstream only publishes rolling tags; digest pins the 2026-09-09 build.
+    image: blampe/rreading-glasses:hardcover@sha256:3f017a51d9007b715303a20f481c822e4df66485fc9e5f57f6fdf1de840dc02f
+    container_name: rreading-glasses
+    entrypoint: ["/main", "serve"]
+    depends_on:
+      - rreading-glasses-db
+    environment:
+      - HARDCOVER_AUTH=${HARDCOVER_AUTH}
+      - POSTGRES_HOST=rreading-glasses-db
+      - POSTGRES_DATABASE=rreading-glasses
+      - POSTGRES_USER=rreading-glasses
+      - POSTGRES_PASSWORD=${RREADING_GLASSES_DB_PASSWORD}
+    # It caches in memory up to whatever it's given; upstream's example cap.
+    mem_limit: 128m
+    restart: unless-stopped
+
+  # Postgres for rreading-glasses (a cache of Hardcover data; safe to wipe).
+  rreading-glasses-db:
+    image: postgres:17.12-alpine
+    container_name: rreading-glasses-db
+    environment:
+      - POSTGRES_USER=rreading-glasses
+      - POSTGRES_PASSWORD=${RREADING_GLASSES_DB_PASSWORD}
+      - POSTGRES_DB=rreading-glasses
+    volumes:
+      - ${CONFIG_DIR}/rreading-glasses/db:/var/lib/postgresql/data
     restart: unless-stopped
 
   # SEEDBOXAPI — MAM seedbox IP sync; runs inside gluetun so MAM sees the VPN IP.
