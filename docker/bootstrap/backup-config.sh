@@ -11,7 +11,8 @@
 # *arr apps, Jellyfin, Vaultwarden, Pi-hole, Home Assistant, ...) goes through
 # SQLite's online backup API, since a plain copy of a live WAL-mode db can tear.
 # This replaces backup-vaultwarden.sh, which did that for one db. Immich's
-# Postgres is dumped with pg_dumpall instead of copying its data dir.
+# Postgres is dumped with pg_dumpall instead of copying its data dir, and
+# Authentik's (a k8s local-path PVC) with pg_dump.
 #
 # Not covered here: the Nextcloud AIO docker volumes. Use AIO's own backup
 # (README, Backups).
@@ -70,7 +71,7 @@ problems=()
 # and not restore.
 rc=0
 rsync -aR --link-dest="${ROOT}/latest" \
-    --exclude='/srv/phis4/config/immich/db/' \
+    --exclude='/srv/phis4/config/immich/db/'     --exclude='/var/lib/rancher/k3s/storage/*_authentik_*/' \
     --exclude='*.db' --exclude='*.db-*' --exclude='*.sqlite*' \
     "${SOURCES[@]}" "${WORK}/" || rc=$?
 (( rc == 0 || rc == 24 )) || fail "rsync exited ${rc}"
@@ -92,6 +93,10 @@ done < <(find "${SOURCES[@]}" -path /srv/phis4/config/immich/db -prune -o \
 # Restores into an empty cluster; see the README.
 docker exec immich_postgres pg_dumpall -U postgres --clean --if-exists \
     | gzip >"${WORK}/immich-db.sql.gz" || problems+=("immich pg_dumpall")
+
+# Authentik's Postgres (k8s, bundled chart). Its pg_hba wants a password even
+# on localhost; it goes in on stdin so it never shows up in a process list.
+k3s kubectl get secret -n authentik authentik-postgresql-auth -o jsonpath='{.data.password}' | base64 -d     | k3s kubectl exec -i -n authentik authentik-postgresql-0 -- sh -c         'read -r PGPASSWORD; export PGPASSWORD; pg_dump -h 127.0.0.1 -U authentik -d authentik --clean --if-exists'     | gzip >"${WORK}/authentik-db.sql.gz" || problems+=("authentik pg_dump")
 
 # Without this key every SealedSecret in git is undecryptable after a rebuild,
 # and each one has to be re-created from plaintext and re-sealed.

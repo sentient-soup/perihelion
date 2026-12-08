@@ -8,6 +8,7 @@
 #   ./k8s/scripts/generate-secret.sh traefik-dashboard  # Traefik dashboard basic-auth
 #   ./k8s/scripts/generate-secret.sh victoriametrics    # VictoriaMetrics remote-write basic-auth
 #   ./k8s/scripts/generate-secret.sh apseline           # Apseline HUD secrets
+#   ./k8s/scripts/generate-secret.sh authentik          # Authentik secret key + Postgres passwords
 #   ./k8s/scripts/generate-secret.sh all                # regenerate all
 #
 # Secret values are read from k8s/.env (git-ignored; see k8s/.env.example).
@@ -41,6 +42,7 @@ Targets:
   traefik-dashboard  Dashboard basic-auth   -> k8s/manifests/platform/traefik/dashboard-auth-sealed-secret.yaml
   victoriametrics    VM remote-write auth   -> k8s/manifests/services/external/victoriametrics-auth-sealed-secret.yaml
   apseline           Apseline HUD secrets   -> k8s/manifests/services/apseline/sealed-secret.yaml
+  authentik          Authentik + its DB     -> k8s/manifests/platform/authentik/{sealed-secret,postgresql-sealed-secret}.yaml
   all                regenerate all
 
 Values are read from k8s/.env (see k8s/.env.example).
@@ -156,12 +158,26 @@ gen_apseline() {
     OAUTH_CLIENT_SECRET="${APSELINE_OAUTH_CLIENT_SECRET:-}"
 }
 
+gen_authentik() {
+  require AUTHENTIK_SECRET_KEY
+  require AUTHENTIK_PG_PASSWORD
+  require AUTHENTIK_PG_ADMIN_PASSWORD
+  echo "authentik:"
+  # Loaded into the server/worker pods via global.envFrom. The chart's own
+  # Secret still carries the non-secret settings (Postgres host, user, db).
+  reseal_multi authentik-secrets authentik     manifests/platform/authentik/sealed-secret.yaml     AUTHENTIK_SECRET_KEY="$AUTHENTIK_SECRET_KEY"     AUTHENTIK_POSTGRESQL__PASSWORD="$AUTHENTIK_PG_PASSWORD"
+  # The bundled Bitnami Postgres reads its passwords from auth.existingSecret,
+  # under Bitnami's key names. Kept separate so the authentik pods never see
+  # the superuser password. `password` must match AUTHENTIK_POSTGRESQL__PASSWORD.
+  reseal_multi authentik-postgresql-auth authentik     manifests/platform/authentik/postgresql-sealed-secret.yaml     password="$AUTHENTIK_PG_PASSWORD"     postgres-password="$AUTHENTIK_PG_ADMIN_PASSWORD"
+}
+
 # --- entry point ---------------------------------------------------------
 
 [[ $# -eq 1 ]] || { usage; exit 1; }
 case "$1" in
   -h|--help) usage; exit 0 ;;
-  cloudflare|pihole|traefik-dashboard|victoriametrics|apseline|all) target=$1 ;;
+  cloudflare|pihole|traefik-dashboard|victoriametrics|apseline|authentik|all) target=$1 ;;
   *) usage; exit 1 ;;
 esac
 
@@ -202,5 +218,6 @@ case "$target" in
   traefik-dashboard) gen_traefik_dashboard ;;
   victoriametrics)   gen_victoriametrics ;;
   apseline)          gen_apseline ;;
-  all)               gen_cloudflare; gen_pihole; gen_traefik_dashboard; gen_victoriametrics; gen_apseline ;;
+  authentik)         gen_authentik ;;
+  all)               gen_cloudflare; gen_pihole; gen_traefik_dashboard; gen_victoriametrics; gen_apseline; gen_authentik ;;
 esac

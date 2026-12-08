@@ -134,7 +134,8 @@ download dirs are not backed up.
 (`/srv/pihole`, `/var/lib/rancher/k3s/storage` for Home Assistant), `/etc`,
 the crontabs, and `/opt/homelab` (the only copy of the gitignored
 `.secrets.env` files). Every SQLite db goes through SQLite's online backup, so
-none is torn. Immich's Postgres is dumped to `immich-db.sql.gz`. The
+none is torn. Immich's Postgres is dumped to `immich-db.sql.gz`, Authentik's
+(k8s) to `authentik-db.sql.gz`. The
 sealed-secrets controller key is exported to `sealed-secrets-key.yaml`: without
 it, every SealedSecret in git is undecryptable after a cluster rebuild. The rest
 of the cluster is in git.
@@ -160,6 +161,11 @@ echo 'DSCD_URL=<webhook>' > /etc/default/discord-notify && chmod 600 /etc/defaul
 - *Immich db:* stop immich-server, empty `${CONFIG_DIR}/immich/db`, start only
   `immich-database`, then `gunzip -c immich-db.sql.gz | docker exec -i
   immich_postgres psql -U postgres -d postgres`. `IMMICH_DB_PASSWORD` must match.
+- *Authentik db:* `gunzip -c authentik-db.sql.gz | k3s kubectl exec -i -n
+  authentik authentik-postgresql-0 -- env PGPASSWORD=<AUTHENTIK_PG_PASSWORD>
+  psql -h 127.0.0.1 -U authentik -d authentik`, then `k3s kubectl rollout
+  restart -n authentik deploy`. The dump is `--clean`, so it replaces what is
+  there. The password is in `k8s/.env` on the dev machine.
 - *Sealed-secrets key, after a rebuild:* `k3s kubectl apply -f
   sealed-secrets-key.yaml`, then restart the controller pod.
 

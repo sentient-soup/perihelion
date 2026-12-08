@@ -1,0 +1,19 @@
+# auth.perihelion.live -> authentik server (Service authentik-server:80).
+# LAN-only until a Cloudflare DNS record is added. Making it public is required
+# for SSO on the public apps (media, books, request), but is a deliberate
+# exposure decision of its own (see CLAUDE.md, Routing).
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: authentik
+  namespace: authentik
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`auth.perihelion.live`)
+      kind: Rule
+      services:
+        - name: authentik-server
+          port: 80
+  tls: {}

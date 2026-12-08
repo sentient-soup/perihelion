@@ -1,0 +1,52 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: authentik
+  namespace: argocd
+  annotations:
+    # After authentik-config (wave 2), which creates the namespace, the
+    # SealedSecrets and the IngressRoute.
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: default
+  source:
+    repoURL: https://charts.goauthentik.io
+    chart: authentik
+    # Chart version == authentik version. Upgrade one minor at a time and read
+    # the release notes first: migrations run on startup and do not roll back.
+    targetRevision: "2026.11.0"
+    helm:
+      values: |
+        authentik:
+          # secret_key and postgresql.password are deliberately left empty: the
+          # chart then omits them from its own Secret, and they come from the
+          # authentik-secrets SealedSecret below instead. The chart's Secret
+          # still carries the non-secret settings (host authentik-postgresql,
+          # user/db authentik).
+          error_reporting:
+            enabled: false
+        global:
+          envFrom:
+            - secretRef:
+                name: authentik-secrets
+        # Exposed via our own IngressRoute (k8s/manifests/platform/authentik/).
+        server:
+          ingress:
+            enabled: false
+        # ponytail: the bundled single-instance Postgres (the docs call it
+        # demo-grade). Fine for one node; move to CloudNativePG if major
+        # Postgres upgrades through the chart become painful. Data lives on a
+        # local-path PVC; backed up by pg_dump in docker/bootstrap/backup-config.sh.
+        postgresql:
+          enabled: true
+          auth:
+            existingSecret: authentik-postgresql-auth
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: authentik
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

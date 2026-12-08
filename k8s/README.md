@@ -27,7 +27,7 @@ staging tree.
 **Sync-wave ordering:** when config depends on a chart's CRDs it lives in a
 separate `*-config` app ordered by the `argocd.argoproj.io/sync-wave`
 annotation. Current order: cert-manager chart (`-1`) → `cert-manager-config`
-ClusterIssuer (`0`) → traefik chart (`1`) → `traefik-config` Certificate (`2`).
+ClusterIssuer (`0`) → traefik chart (`1`) → `traefik-config` Certificate (`2`) → `authentik-config` secrets + route (`2`) → authentik chart (`3`).
 
 ## Namespaces
 
@@ -42,6 +42,7 @@ ClusterIssuer (`0`) → traefik chart (`1`) → `traefik-config` Certificate (`2
 | `apps` | Homeassist, Apseline |
 | `external` | Routes to off-cluster phis4 services (ExternalName) |
 | `traefik` | Traefik ingress controller |
+| `authentik` | Authentik SSO (server, worker, bundled Postgres) |
 
 ## MetalLB
 

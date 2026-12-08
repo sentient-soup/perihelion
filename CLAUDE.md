@@ -39,7 +39,7 @@ docker/             # phis4 compose stack (see docker/README.md)
 
 **App of Apps pattern:** `bootstrap/root-app.yaml` points ArgoCD at `k8s/apps/` recursively. Every file there is an ArgoCD `Application` that references either a Helm chart or a path in `k8s/manifests/`. There is no `apps-staging/` — everything under `k8s/apps/` is live.
 
-**Chart + config split via sync-waves:** when config depends on a chart's CRDs, it lives in a separate `*-config` app ordered by the `argocd.argoproj.io/sync-wave` annotation. Current ordering: cert-manager chart (wave `-1`) → `cert-manager-config` ClusterIssuer (`0`) → traefik chart (`1`) → `traefik-config` Certificate (`2`).
+**Chart + config split via sync-waves:** when config depends on a chart's CRDs, it lives in a separate `*-config` app ordered by the `argocd.argoproj.io/sync-wave` annotation. Current ordering: cert-manager chart (wave `-1`) → `cert-manager-config` ClusterIssuer (`0`) → traefik chart (`1`) → `traefik-config` Certificate (`2`) → `authentik-config` secrets + route (`2`) → authentik chart (`3`).
 
 ## Namespaces and their purpose
 
@@ -54,6 +54,7 @@ docker/             # phis4 compose stack (see docker/README.md)
 | `apps` | Homeassist, Apseline |
 | `external` | Routes to off-cluster phis4 services (ExternalName + IngressRoute) |
 | `traefik` | Traefik ingress controller |
+| `authentik` | Authentik SSO (server, worker, bundled Postgres) |
 
 ## MetalLB IP allocations
 
@@ -97,7 +98,7 @@ Traefik (`k8s/apps/platform/traefik.yaml`) is the sole ingress controller; all r
 
 All secrets in `k8s/manifests/` are `SealedSecret` resources (encrypted, safe to commit). They decrypt to regular `Secret` objects via the Sealed Secrets controller running in the `infra` namespace. Never commit plain `Secret` resources.
 
-**Generating/rotating:** use `k8s/scripts/generate-secret.sh <cloudflare|pihole|traefik-dashboard|victoriametrics|all>`. It reads plaintext values from a git-ignored `k8s/.env` (template: `k8s/.env.example`) and seals **offline** against the committed `k8s/pub-cert.pem` — no cluster or kubeconfig required. `kubectl` must be on `PATH` but only renders the secret locally (`--dry-run=client`); the controller's public cert is safe to commit and is what enables offline sealing. Refresh it only if the controller's keypair rotates: `kubeseal --controller-namespace infra --fetch-cert > k8s/pub-cert.pem`. To add a new secret, copy a `gen_*` function in the script.
+**Generating/rotating:** use `k8s/scripts/generate-secret.sh <cloudflare|pihole|traefik-dashboard|victoriametrics|apseline|authentik|all>`. It reads plaintext values from a git-ignored `k8s/.env` (template: `k8s/.env.example`) and seals **offline** against the committed `k8s/pub-cert.pem` — no cluster or kubeconfig required. `kubectl` must be on `PATH` but only renders the secret locally (`--dry-run=client`); the controller's public cert is safe to commit and is what enables offline sealing. Refresh it only if the controller's keypair rotates: `kubeseal --controller-namespace infra --fetch-cert > k8s/pub-cert.pem`. To add a new secret, copy a `gen_*` function in the script.
 
 **Strict-scope gotcha:** a SealedSecret's ciphertext is cryptographically bound to the exact `namespace` + `name` it was sealed under. You cannot move or rename one by editing the YAML — the controller will refuse to decrypt; you must re-seal. In particular, a `ClusterIssuer` reads its credential from the `cert-manager` namespace, so the Cloudflare token must be sealed for `cert-manager` (secret `cloudflare-api-token`, key `api-token`), not `default`.
 
