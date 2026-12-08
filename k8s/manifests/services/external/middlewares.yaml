@@ -54,3 +54,26 @@ metadata:
 spec:
   basicAuth:
     secret: victoriametrics-auth
+---
+# Authentik SSO in front of a route (Traefik forwardAuth -> the embedded
+# outpost inside authentik-server). Domain-level mode: one login cookie on
+# perihelion.live covers every route carrying this middleware, so no per-host
+# /outpost.goauthentik.io/ route is needed. Who may pass is decided by the
+# bindings on the matching Authentik application, not here.
+# Break-glass if Authentik is down: the apps still answer on
+# 192.168.1.215:<port> on the LAN.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: authentik
+  namespace: external
+spec:
+  forwardAuth:
+    address: http://authentik-server.authentik.svc.cluster.local/outpost.goauthentik.io/auth/traefik
+    trustForwardHeader: true
+    authResponseHeaders:
+      - X-authentik-username
+      - X-authentik-groups
+      - X-authentik-email
+      - X-authentik-name
+      - X-authentik-uid
