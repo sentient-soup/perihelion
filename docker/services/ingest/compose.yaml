@@ -126,6 +126,9 @@ services:
       - PUID=${PUID}
       - PGID=${PGID}
       - TZ=${TZ}
+      # Login is Authentik's job (forwardAuth on prowlarr.perihelion.live); the
+      # API still needs the API key. Direct LAN port access gets no login.
+      - PROWLARR__AUTH__METHOD=External
     volumes:
       - ${CONFIG_DIR}/prowlarr:/config
     ports:
@@ -151,6 +154,9 @@ services:
       - PUID=${PUID}
       - PGID=${PGID}
       - TZ=${TZ}
+      # Login is Authentik's job (forwardAuth on radarr.perihelion.live); the
+      # API still needs the API key. Direct LAN port access gets no login.
+      - RADARR__AUTH__METHOD=External
     volumes:
       - ${CONFIG_DIR}/radarr:/config
       - ${DATA_DIR}:/data
@@ -169,6 +175,9 @@ services:
       - PUID=${PUID}
       - PGID=${PGID}
       - TZ=${TZ}
+      # Login is Authentik's job (forwardAuth on sonarr.perihelion.live); the
+      # API still needs the API key. Direct LAN port access gets no login.
+      - SONARR__AUTH__METHOD=External
     volumes:
       - ${CONFIG_DIR}/sonarr:/config
       - ${DATA_DIR}:/data
@@ -201,6 +210,9 @@ services:
       - PUID=${PUID}
       - PGID=${PGID}
       - TZ=${TZ}
+      # Login is Authentik's job (forwardAuth on lidarr.perihelion.live); the
+      # API still needs the API key. Direct LAN port access gets no login.
+      - LIDARR__AUTH__METHOD=External
     volumes:
       - ${CONFIG_DIR}/lidarr:/config
       - ${DATA_DIR}:/data
